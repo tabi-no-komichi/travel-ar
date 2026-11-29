@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>旅の小径｜青島 亀のお菓子屋さんAR実験</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f1e9;color:#292821;font-family:system-ui,-apple-system,sans-serif;text-align:center}
+main{max-width:550px;margin:auto;padding:15px 12px 32px}h1{font-size:1.45rem;margin:.2rem}h2{font-size:1rem;font-weight:400;margin:.4rem 0 14px}
+#camera{display:block;width:min(100%,480px);height:auto;min-height:240px;background:#231f1a;border-radius:10px;margin:12px auto;box-shadow:0 2px 13px #0002}
+.buttons{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}button{font:inherit;background:white;color:#272522;border:1px solid #9c9488;border-radius:8px;padding:11px 16px}button:disabled{opacity:.45}
+#status{max-width:500px;min-height:80px;margin:12px auto;padding:12px;text-align:left;font-size:.9rem;white-space:pre-wrap;background:white;border-radius:8px}
+small{color:#676359;line-height:1.6}#reference{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+</style></head><body><main>
+<h1>Atelier de Pâtisserie 旅の小径</h1><h2>青島・亀のお菓子屋さん｜水面だけが動く波・風のAR実験</h2>
+<img id="reference" alt="青島の参照画像" src="aoshima_ar_target.png">
+<canvas id="camera" width="480" height="640"></canvas>
+<div class="buttons"><button id="start" disabled>カメラ起動</button><button id="stop" disabled>カメラ停止</button></div>
+<div id="status">青島の背景画像と認識プログラムを準備しています…</div>
+<small>背景画にカメラを向けると、亀さんと凧、のれん・葉・お正月飾りが動き、海辺の石垣・植物は固定し、水面の波だけが寄せます。<br>完成済みの凧ARのファイルは変更しません。</small>
+</main><script>
+'use strict';
+const canvas=document.querySelector('#camera'),ctx=canvas.getContext('2d');
+const image=document.querySelector('#reference'), statusEl=document.querySelector('#status');
+const startBtn=document.querySelector('#start'),stopBtn=document.querySelector('#stop');
+const turtle=new Image(); turtle.src='aoshima_turtle_jar_contact_sheet.png';
+const kiteBody=new Image();kiteBody.src='aoshima_kite_body.png';
+const kiteStreamers=new Image();kiteStreamers.src='aoshima_kite_streamers.png';
+const decor=new Image();decor.src='aoshima_newyear_ornament_sway_sheet.png';
+const wind_camellia=new Image();wind_camellia.src='aoshima_camellia_sway_sheet.webp';
+const wind_pine=new Image();wind_pine.src='aoshima_pine_sway_sheet.webp';
+const wind_noren=new Image();wind_noren.src='aoshima_noren_sway_sheet.webp';
+const wind_palm=new Image();wind_palm.src='aoshima_palm_sway_sheet.webp';
+const wind_camellia_lower=new Image();wind_camellia_lower.src='aoshima_camellia_lower_sway_sheet.webp';
+const wind_waves=new Image();wind_waves.src='aoshima_waves_water_only_sheet.webp';
+let worker=null,workerReady=false,referenceReady=false,camera=null,frameTimer=null;
+let processing=false,projected=null,smoothed=null,lastVideo=0,startedAt=0;
+let projectedKite=null,smoothedKite=null;
+let projectedDecor=null,smoothedDecor=null;
+const windZones=[{"name": "camellia", "x": 12, "y": 0, "w": 374, "h": 290, "frames": 16, "cols": 8, "file": "aoshima_camellia_sway_sheet.webp"}, {"name": "pine", "x": 382, "y": 0, "w": 363, "h": 245, "frames": 16, "cols": 8, "file": "aoshima_pine_sway_sheet.webp"}, {"name": "noren", "x": 135, "y": 427, "w": 136, "h": 100, "frames": 16, "cols": 8, "file": "aoshima_noren_sway_sheet.webp"}, {"name": "palm", "x": 320, "y": 439, "w": 130, "h": 163, "frames": 16, "cols": 8, "file": "aoshima_palm_sway_sheet.webp"}, {"name": "camellia_lower", "x": 0, "y": 795, "w": 158, "h": 520, "frames": 16, "cols": 8, "file": "aoshima_camellia_lower_sway_sheet.webp"}, {"name": "waves", "x": 495, "y": 634, "w": 250, "h": 192, "frames": 24, "cols": 8, "file": "aoshima_waves_water_only_sheet.webp"}];
+const windAssets=[wind_camellia,wind_pine,wind_noren,wind_palm,wind_camellia_lower,wind_waves];
+let projectedWind=null,smoothedWind=null;
+const source={x:178,y:520,w:110,h:85},frameCount=32,columns=8;
+function show(t){statusEl.textContent=t}
+function pixels(el,maxSide=480){
+ const W=el.videoWidth||el.naturalWidth,H=el.videoHeight||el.naturalHeight;
+ if(!W||!H)throw new Error('カメラまたは画像のサイズが不明です');
+ const k=Math.min(1,maxSide/Math.max(W,H)),w=Math.round(W*k),h=Math.round(H*k);
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const p=c.getContext('2d',{willReadFrequently:true});p.drawImage(el,0,0,w,h);
+ return p.getImageData(0,0,w,h)
+}
+function work(){
+ let cv=null,orb=null,matcher=null,ref=null;
+ function del(x){try{if(x&&typeof x.delete==='function')x.delete()}catch{}}
+ function send(type,text,extra={}){self.postMessage({type,text,...extra})}
+ function feat(p){
+  const rgba=cv.matFromImageData(p),gray=new cv.Mat(),mask=new cv.Mat();
+  const kp=new cv.KeyPointVector(),desc=new cv.Mat();
+  try{cv.cvtColor(rgba,gray,cv.COLOR_RGBA2GRAY);orb.detectAndCompute(gray,mask,kp,desc);return{kp,desc}}
+  catch(e){del(kp);del(desc);throw e}finally{[rgba,gray,mask].forEach(del)}
+ }
+ function init(c){
+  try{cv=c||self.cv;if(!cv||typeof cv.Mat!=='function')throw Error('OpenCV未初期化');
+   orb=typeof cv.ORB.create==='function'?cv.ORB.create(500):new cv.ORB();
+   matcher=typeof cv.BFMatcher.create==='function'?cv.BFMatcher.create(cv.NORM_HAMMING,true):new cv.BFMatcher(cv.NORM_HAMMING,true);
+   send('ready','青島の背景画像を読み込んでいます…');
+  }catch(e){send('error','初期化エラー：'+e.message)}
+ }
+ self.onmessage=ev=>{
+  if(!cv||!orb||!matcher)return;
+  const {type,pixelData,source,refScale}=ev.data;
+  if(type==='reference'){
+   try{if(ref){del(ref.kp);del(ref.desc)}ref=feat(pixelData);
+    if(!ref.kp.size()||!ref.desc.rows)throw Error('特徴点が不足しています');
+    send('reference','青島の特徴点：'+ref.kp.size()+'個。カメラを起動できます。');
+   }catch(e){send('error','背景画像の解析エラー：'+e.message)}
+   return;
+  }
+  if(type!=='compare'||!ref)return;
+  let seen,matches,srcMat,dstMat,inliers,H;
+  try{
+   seen=feat(pixelData);if(!seen.desc.rows){send('position','認識待ち：特徴点不足',{quad:null});return}
+   matches=new cv.DMatchVector();matcher.match(ref.desc,seen.desc,matches);
+   const src=[],dst=[];
+   for(let i=0;i<matches.size();i++){
+    const m=matches.get(i);if(m.distance>55)continue;
+    const a=ref.kp.get(m.queryIdx).pt,b=seen.kp.get(m.trainIdx).pt;
+    src.push(a.x,a.y);dst.push(b.x,b.y)
+   }
+   const good=src.length/2;if(good<10){send('position','認識待ち：一致点 '+good,{quad:null});return}
+   srcMat=cv.matFromArray(good,1,cv.CV_32FC2,src);
+   dstMat=cv.matFromArray(good,1,cv.CV_32FC2,dst);inliers=new cv.Mat();
+   H=cv.findHomography(srcMat,dstMat,cv.RANSAC,5,inliers);
+   if(!H||H.empty()){send('position','認識待ち：位置未特定',{quad:null});return}
+   let count=0;for(let i=0;i<inliers.data.length;i++)if(inliers.data[i])count++;
+   if(count<9||count/good<.4){send('position','認識待ち：位置一致 '+count+'/'+good,{quad:null});return}
+   const hm=H.data64F&&H.data64F.length===9?H.data64F:H.data32F;
+   if(!hm||hm.length<9)throw Error('変換行列を取得できません');
+   function proj(x,y){const z=hm[6]*x+hm[7]*y+hm[8];return{x:(hm[0]*x+hm[1]*y+hm[2])/z,y:(hm[3]*x+hm[4]*y+hm[5])/z}}
+   // The reference is scaled from its native pixels to the worker's 480px maximum side.
+   // Pixel coordinates of the turtle patch are expressed in the native background image.
+   const q=source, k=refScale||1;
+   const quad=[proj(q.x*k,q.y*k),proj((q.x+q.w)*k,q.y*k),proj(q.x*k,(q.y+q.h)*k)];
+   const kiteQuad=[proj(548*k,232*k),proj(680*k,232*k),proj(548*k,361*k)];
+   const decorQuad=[proj(257*k,448*k),proj(322*k,448*k),proj(257*k,538*k)];
+   const windQuads=([{"x": 12, "y": 0, "w": 374, "h": 290}, {"x": 382, "y": 0, "w": 363, "h": 245}, {"x": 135, "y": 427, "w": 136, "h": 100}, {"x": 320, "y": 439, "w": 130, "h": 163}, {"x": 0, "y": 795, "w": 158, "h": 520}, {"x": 495, "y": 634, "w": 250, "h": 192}]).map(z=>[proj(z.x*k,z.y*k),proj((z.x+z.w)*k,z.y*k),proj(z.x*k,(z.y+z.h)*k)]);
+   if(quad.some(p=>!isFinite(p.x)||!isFinite(p.y)))throw Error('検出位置が不正です');
+   send('position','青島を認識中：位置一致 '+count+'/'+good,{quad,kiteQuad,decorQuad,windQuads,w:pixelData.width,h:pixelData.height});
+  }catch(e){send('position','照合エラー：'+e.message,{quad:null})}
+  finally{if(seen){del(seen.kp);del(seen.desc)}[matches,srcMat,dstMat,inliers,H].forEach(del)}
+ };
+ try{
+  importScripts('https://cdn.jsdelivr.net/npm/@techstark/opencv-js@4.10.0-release.1/dist/opencv.js');
+  const c=self.cv;if(!c)throw Error('OpenCV.jsを読み込めません');
+  if(typeof c.then==='function')c.then(init);
+  else if(typeof c.Mat==='function')init(c);
+  else c.onRuntimeInitialized=()=>init(c);
+ }catch(e){send('error','OpenCV読み込みエラー：'+e.message)}
+}
+try{
+ const blob=new Blob(['('+work.toString()+')();'],{type:'text/javascript'});
+ const src=URL.createObjectURL(blob);worker=new Worker(src);URL.revokeObjectURL(src);
+ worker.onmessage=ev=>{
+  const {type,text,quad,kiteQuad,decorQuad,windQuads}=ev.data;
+  if(type==='ready'){workerReady=true;loadReference()}
+  if(type==='reference'){referenceReady=true;startBtn.disabled=false}
+  if(type==='position'){
+   processing=false;
+   if(quad){projected=quad; if(kiteQuad)projectedKite=kiteQuad; if(decorQuad)projectedDecor=decorQuad; if(windQuads)projectedWind=windQuads;}
+   // Hold the last good position briefly across a missed frame, not indefinitely.
+   if(quad)lastVideo=performance.now();
+  }
+  if(type==='error'){processing=false;workerReady=false;startBtn.disabled=true}
+  if(type!=='position'||quad||!projected)show(text);
+ };
+ worker.onerror=e=>show('認識エラー：'+(e.message||'不明'));
+}catch(e){show('起動エラー：'+e.message)}
+function loadReference(){
+ if(!workerReady||!image.complete||!image.naturalWidth)return;
+ try{
+  const p=pixels(image);const scale=p.width/image.naturalWidth;
+  worker.postMessage({type:'reference',pixelData:p,refScale:scale});
+ }catch(e){show('画像読み込みエラー：'+e.message)}
+}
+image.onload=loadReference;
+image.onerror=()=>show('参照画像 aoshima_ar_target.png が見つかりません');
+const video=document.createElement('video');video.playsInline=true;video.muted=true;video.autoplay=true;
+const originalSource=source;
+function animate(t){
+ if(!camera){return}
+ const w=video.videoWidth,h=video.videoHeight;
+ if(w&&h){
+  const k=Math.min(1,480/Math.max(w,h));const cw=Math.round(w*k),ch=Math.round(h*k);
+  if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch}
+  ctx.clearRect(0,0,cw,ch);ctx.drawImage(video,0,0,cw,ch);
+  if(turtle.complete&&turtle.naturalWidth&&projected&&t-lastVideo<1300){
+   const alpha=.28;
+   if(!smoothed)smoothed=projected.map(x=>({...x}));
+   else smoothed=smoothed.map((p,i)=>({x:p.x+(projected[i].x-p.x)*alpha,y:p.y+(projected[i].y-p.y)*alpha}));
+   if(projectedWind){
+    if(!smoothedWind)smoothedWind=projectedWind.map(q=>q.map(p=>({...p})));
+    else smoothedWind=smoothedWind.map((q,i)=>q.map((p,j)=>({x:p.x+(projectedWind[i][j].x-p.x)*alpha,y:p.y+(projectedWind[i][j].y-p.y)*alpha})));
+    for(let z=0;z<windZones.length;z++){
+     const a=windAssets[z],reg=windZones[z];if(!a.complete||!a.naturalWidth)continue;
+     const [u,v,w]=smoothedWind[z], f=Math.floor(t/(reg.name==='waves'?225:220))%reg.frames;
+     ctx.save();ctx.setTransform((v.x-u.x)/reg.w,(v.y-u.y)/reg.w,(w.x-u.x)/reg.h,(w.y-u.y)/reg.h,u.x,u.y);
+     ctx.drawImage(a,(f%reg.cols)*reg.w,Math.floor(f/reg.cols)*reg.h,reg.w,reg.h,0,0,reg.w,reg.h);ctx.restore();
+    }
+   }
+   const p0=smoothed[0],p1=smoothed[1],p2=smoothed[2];
+   const sw=originalSource.w,sh=originalSource.h;
+   const i=Math.min(frameCount-1,Math.floor((t-startedAt)/220));
+   ctx.save();
+   ctx.setTransform((p1.x-p0.x)/sw,(p1.y-p0.y)/sw,(p2.x-p0.x)/sh,(p2.y-p0.y)/sh,p0.x,p0.y);
+   ctx.drawImage(turtle,(i%columns)*sw,Math.floor(i/columns)*sh,sw,sh,0,0,sw,sh);
+   ctx.restore();
+   if(projectedDecor && decor.complete && decor.naturalWidth){
+    if(!smoothedDecor)smoothedDecor=projectedDecor.map(p=>({...p}));
+    else smoothedDecor=smoothedDecor.map((p,j)=>({x:p.x+(projectedDecor[j].x-p.x)*alpha,y:p.y+(projectedDecor[j].y-p.y)*alpha}));
+    const [d0,d1,d2]=smoothedDecor;
+    const di=Math.floor(t/170)%16;
+    ctx.save();ctx.setTransform((d1.x-d0.x)/65,(d1.y-d0.y)/65,(d2.x-d0.x)/90,(d2.y-d0.y)/90,d0.x,d0.y);
+    ctx.drawImage(decor,(di%8)*65,Math.floor(di/8)*90,65,90,0,0,65,90);ctx.restore();
+   }
+   if(projectedKite && kiteBody.complete && kiteBody.naturalWidth && kiteStreamers.complete && kiteStreamers.naturalWidth){
+    if(!smoothedKite)smoothedKite=projectedKite.map(x=>({...x}));
+    else smoothedKite=smoothedKite.map((p,j)=>({x:p.x+(projectedKite[j].x-p.x)*alpha,y:p.y+(projectedKite[j].y-p.y)*alpha}));
+    const [kp0,kp1,kp2]=smoothedKite;
+    ctx.save();ctx.setTransform((kp1.x-kp0.x)/132,(kp1.y-kp0.y)/132,(kp2.x-kp0.x)/129,(kp2.y-kp0.y)/129,kp0.x,kp0.y);
+    ctx.translate(66,62+Math.sin(t/1140)*3);ctx.rotate(Math.sin(t/920)*.07);ctx.scale(1.12,1.12);ctx.translate(-66,-62);
+    const fade=ctx.createLinearGradient(68,48,8,120);
+    fade.addColorStop(0,'rgba(255,253,244,.7)');fade.addColorStop(.5,'rgba(255,253,244,.35)');fade.addColorStop(1,'rgba(255,253,244,0)');
+    ctx.beginPath();ctx.moveTo(75,54);ctx.bezierCurveTo(64,75,21,105,8,120);ctx.strokeStyle=fade;ctx.lineWidth=1;ctx.stroke();
+    ctx.save();ctx.translate(78,54);ctx.rotate(Math.sin(t/1250+.7)*.14);ctx.translate(-78,-54);
+    ctx.drawImage(kiteStreamers,0,0);ctx.restore();ctx.drawImage(kiteBody,0,0);ctx.restore();
+   }
+  }
+  if(workerReady&&referenceReady&&!processing&&(!frameTimer||t-frameTimer>360)){
+   try{const p=pixels(video);processing=true;frameTimer=t;
+    const scale=Math.min(1,480/Math.max(image.naturalWidth,image.naturalHeight));
+    worker.postMessage({type:'compare',pixelData:p,source:originalSource,refScale:scale});
+   }catch(e){processing=false;show('映像取得エラー：'+e.message)}
+  }
+ }
+ requestAnimationFrame(animate)
+}
+// patch worker compare uses refScale from the user's reference image, not frame image.
+// We implement the transfer as an explicit top-level numeric property on the ImageData.
+startBtn.onclick=async()=>{
+ try{
+  camera=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+  video.srcObject=camera;await video.play();
+  startBtn.disabled=true;stopBtn.disabled=false;startedAt=performance.now();lastVideo=0;
+  show('カメラが起動しました。青島の背景画に向けてください。');
+  requestAnimationFrame(animate)
+ }catch(e){camera=null;show('カメラ起動エラー：'+e.name+' / '+e.message)}
+};
+stopBtn.onclick=()=>{
+ if(camera)camera.getTracks().forEach(x=>x.stop());camera=null;video.srcObject=null;
+ startBtn.disabled=!referenceReady;stopBtn.disabled=true;
+ projected=null;smoothed=null;projectedKite=null;smoothedKite=null;projectedDecor=null;smoothedDecor=null;projectedWind=null;smoothedWind=null;processing=false;show('カメラを停止しました。')
+};
+window.addEventListener('pagehide',()=>{if(camera)camera.getTracks().forEach(x=>x.stop());if(worker)worker.terminate()});
+</script></body></html>
