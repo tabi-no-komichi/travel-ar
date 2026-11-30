@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#183f41">
+<title>旅の小径｜iPhone AR起動診断 01</title>
+<style>
+:root{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Kaku Gothic ProN','Yu Gothic',sans-serif;color:#1d3334;background:#f3f6f5}
+*{box-sizing:border-box}body{margin:0}.head{background:#183f41;color:#fff;padding:20px 18px 22px}.head small{opacity:.82;letter-spacing:.1em}.head h1{font-size:22px;line-height:1.4;margin:8px 0}.head p{margin:8px 0 0;font-size:13px;opacity:.85;line-height:1.6}
+main{max-width:680px;margin:auto;padding:14px 14px 36px}.panel{background:white;border:1px solid #d5dddc;border-radius:13px;padding:16px;margin:0 0 12px;box-shadow:0 2px 8px #173f4010}.panel h2{font-size:17px;margin:0 0 9px}.help{color:#586a69;line-height:1.65;font-size:13px;margin:7px 0}.notice{font-size:13px;line-height:1.65;color:#556b68}.buttons{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}button{font:inherit;padding:12px 15px;border:0;border-radius:9px;font-weight:700;cursor:pointer;background:#215956;color:white}button:disabled{opacity:.55}button.secondary{background:#e7efed;color:#194642;border:1px solid #b4c7c2}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #e6edeb;padding:12px 0}.row:last-child{border:0}.row .title{font-weight:600;font-size:14px}.row small{display:block;font-size:11px;color:#72817f;margin-top:4px;line-height:1.35}.pill{font-size:12px;font-weight:700;white-space:nowrap;border-radius:99px;padding:5px 9px;background:#e8edeb;color:#50605f}.pill.ok{background:#d8ece2;color:#165840}.pill.fail{background:#ffe5dc;color:#924225}.pill.warn{background:#fff2ce;color:#795900}.pill.run{background:#dcecf7;color:#205b84}
+.video-wrap{background:#152324;position:relative;border-radius:10px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}.video-wrap video{width:100%;height:100%;object-fit:cover}.video-wrap .placeholder{color:white;font-size:13px;position:absolute;pointer-events:none}.video-wrap video:not([data-active="true"]){display:none}pre{background:#f4f7f6;padding:12px;border:1px solid #d8e1df;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.5;margin:12px 0 0}#renderDemo{display:block;width:100%;height:95px;border:1px solid #e0e8e6;border-radius:7px;background:#f4f8f7}.muted{font-size:11px;color:#6d7b79}.foot{font-size:12px;line-height:1.6;color:#667674;padding:0 6px}
+</style>
+</head>
+<body>
+<div class="head"><small>ATELIER DE PÂTISSERIE　旅の小径</small><h1>青島AR｜起動診断 01</h1><p>iOSのカメラとAR表示の基本機能を切り分けるテストです。青島v18やGitHubの既存ファイルは変更しません。</p></div>
+<main>
+<section class="panel"><h2>1. 診断を始める</h2><p class="help">Safariでこのページを開き、「診断を開始」を押してください。カメラの許可が出たら許可します。下に結果が表示されます。</p><div class="buttons"><button id="start">診断を開始</button><button class="secondary" id="stop" disabled>カメラを停止</button></div><p id="message" class="notice" aria-live="polite">開始前です。</p></section>
+<section class="panel"><h2>2. カメラ映像</h2><div class="video-wrap"><video id="camera" autoplay muted playsinline webkit-playsinline></video><span id="placeholder" class="placeholder">診断開始後に映像を表示します</span></div><p class="help">映像はこのiPhoneの画面に表示するだけで、撮影・保存・送信しません。</p></section>
+<section class="panel"><h2>3. 確認結果</h2>
+<div class="row"><div><div class="title">安全な接続（HTTPS）</div><small>カメラを使える接続か</small></div><span class="pill" id="s_secure">未確認</span></div>
+<div class="row"><div><div class="title">カメラ</div><small>Safariから映像取得と再生ができるか</small></div><span class="pill" id="s_camera">未確認</span></div>
+<div class="row"><div><div class="title">WebGL（3D表示）</div><small>ARが使う描画機能と簡単なシェーダーを確認</small></div><span class="pill" id="s_webgl">未確認</span></div>
+<div class="row"><div><div class="title">WebAssembly</div><small>画像処理で使われる場合がある機能</small></div><span class="pill" id="s_wasm">未確認</span></div>
+<div class="row"><div><div class="title">Web Worker</div><small>画像認識の裏側の計算に使われる機能</small></div><span class="pill" id="s_worker">未確認</span></div>
+<div class="row"><div><div class="title">端末の動きセンサー</div><small>任意の追加テスト（右下のボタンから）</small></div><span class="pill" id="s_motion">未確認</span></div>
+<div class="buttons"><button class="secondary" id="motion">動きセンサーを確認</button></div><p class="help">AR.jsで許可画面が出ていたため、こちらも必要に応じて確認します。許可後、iPhoneを少し傾けてください。</p>
+<div class="muted">描画確認（緑色の三角形が表示されれば描画成功）</div><canvas id="renderDemo" width="320" height="95"></canvas></section>
+<section class="panel"><h2>4. 詳細結果</h2><p class="help">エラーがあれば、ここに表示します。スクリーンショットを送っていただければ、次の対策を選べます。</p><pre id="detail">まだ診断していません。</pre><div class="buttons"><button class="secondary" id="copy">結果をコピー</button></div></section>
+<p class="foot">※ このページはARの画像認識そのものを実行するものではありません。基本機能が正常でも、MindAR・AR.js独自の不具合が残る場合があります。第三者のスクリプトは読み込みません。</p>
+</main>
+<script>
+'use strict';
+const $=s=>document.getElementById(s);
+const details=[];
+let stream=null;
+const set=(id,kind,txt)=>{const e=$(id);e.textContent=txt;e.className='pill '+kind;};
+const log=(label,detail)=>{details.push(label+': '+String(detail));$('detail').textContent=details.join('\n');};
+const errText=e=>e && (e.name?e.name+': ':'')+(e.message||String(e));
+function canvas2DHint(){const c=$('renderDemo');const ctx=c.getContext('2d');if(ctx){ctx.fillStyle='#e9f2ef';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#54706c';ctx.font='16px sans-serif';ctx.fillText('描画テスト待機中',20,52);}}
+canvas2DHint();
+async function cameraCheck(){set('s_camera','run','確認中');if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){set('s_camera','fail','使用不可');log('Camera','getUserMedia がありません');return;}
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:640},height:{ideal:480}}});const v=$('camera');v.srcObject=stream;const start=Date.now();try{await Promise.race([v.play(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('video.play タイムアウト(8秒)')),8000))]);}catch(e){throw e;}
+ if(!v.videoWidth){await new Promise((res,rej)=>{if(v.videoWidth)return res();const h=()=>{clearTimeout(timer);res()};const timer=setTimeout(()=>{v.removeEventListener('loadedmetadata',h);rej(new Error('映像サイズ取得タイムアウト(8秒)'));},8000);v.addEventListener('loadedmetadata',h,{once:true});});}if(!v.videoWidth)throw new Error('映像サイズが0です');
+ v.dataset.active='true';$('placeholder').style.display='none';$('stop').disabled=false;
+ set('s_camera','ok','成功');log('Camera','OK '+v.videoWidth+'x'+v.videoHeight+', '+(Date.now()-start)+'ms');}
+ catch(e){set('s_camera','fail','失敗');log('Camera',errText(e));if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}}
+}
+function checkGL(){set('s_webgl','run','確認中');const c=$('renderDemo');const gl=c.getContext('webgl',{antialias:false,alpha:false})||c.getContext('experimental-webgl');if(!gl){set('s_webgl','fail','失敗');log('WebGL','コンテキスト取得不可');return;}
+ const vs='attribute vec2 p; void main(){gl_Position=vec4(p,0.0,1.0);}';const fs='precision mediump float; void main(){gl_FragColor=vec4(0.15,0.65,0.45,1.0);}';
+ function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('シェーダー構文: '+gl.getShaderInfoLog(s));return s;}
+ try{const v=shader(gl.VERTEX_SHADER,vs);const f=shader(gl.FRAGMENT_SHADER,fs);const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error('リンク失敗: '+gl.getProgramInfoLog(p));gl.useProgram(p);const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-0.7,-0.65,0.7,-0.65,0,0.75]),gl.STATIC_DRAW);const pos=gl.getAttribLocation(p,'p');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);gl.viewport(0,0,c.width,c.height);gl.clearColor(0.94,0.97,0.96,1);gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,3);const e=gl.getError();if(e!==gl.NO_ERROR)throw new Error('gl.getError='+e);
+ set('s_webgl','ok','成功');log('WebGL','OK '+gl.getParameter(gl.VERSION)+'; '+gl.getParameter(gl.SHADING_LANGUAGE_VERSION)+'; maxTexture='+gl.getParameter(gl.MAX_TEXTURE_SIZE));}
+ catch(e){set('s_webgl','fail','失敗');log('WebGL',errText(e));}
+}
+function checkWasm(){try{if(typeof WebAssembly==='undefined')throw new Error('WebAssembly がありません');const bytes=new Uint8Array([0,97,115,109,1,0,0,0]);const m=new WebAssembly.Module(bytes);new WebAssembly.Instance(m);set('s_wasm','ok','成功');log('WASM','OK');}catch(e){set('s_wasm','fail','失敗');log('WASM',errText(e));}}
+async function checkWorker(){set('s_worker','run','確認中');let w=null,url='';try{if(typeof Worker==='undefined')throw new Error('Worker がありません');url=URL.createObjectURL(new Blob(['self.onmessage=function(e){self.postMessage("ok:"+e.data)}'],{type:'text/javascript'}));w=new Worker(url);const res=await Promise.race([new Promise((resolve,reject)=>{w.onmessage=e=>resolve(e.data);w.onerror=e=>reject(new Error(e.message||'worker error'));w.postMessage('test')}),new Promise((_,reject)=>setTimeout(()=>reject(new Error('5秒で応答なし')),5000))]);if(res!=='ok:test')throw new Error('応答が一致しません');set('s_worker','ok','成功');log('Worker','OK');}
+ catch(e){set('s_worker','fail','失敗');log('Worker',errText(e));}finally{if(w)w.terminate();if(url)URL.revokeObjectURL(url);}}
+$('start').addEventListener('click',async()=>{$('start').disabled=true;details.length=0;$('detail').textContent='診断中…';const secure=location.protocol==='https:'||location.hostname==='localhost';set('s_secure',secure?'ok':'fail',secure?'成功':'非HTTPS');log('日時',new Date().toISOString());log('URL',location.href);log('Browser',navigator.userAgent);log('Secure',String(window.isSecureContext));log('HTTPS',String(secure));$('message').textContent='基本機能を確認しています。カメラの使用許可が出たら「許可」を押してください。';checkGL();checkWasm();await checkWorker();await cameraCheck();$('message').textContent='診断が終わりました。「確認結果」と「詳細結果」が見える画面をスクリーンショットでお送りください。';$('start').disabled=false;});
+$('stop').addEventListener('click',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('camera').pause();$('camera').srcObject=null;$('camera').dataset.active='false';$('placeholder').style.display='block';$('stop').disabled=true;log('Camera','利用者が停止');});
+$('motion').addEventListener('click',async()=>{set('s_motion','run','確認中');try{let allowed=true;if(typeof DeviceMotionEvent==='undefined'&&typeof DeviceOrientationEvent==='undefined')throw new Error('端末の動きセンサーAPIがありません');if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){const result=await DeviceOrientationEvent.requestPermission();allowed=result==='granted';log('Motion permission',result);}else if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){const result=await DeviceMotionEvent.requestPermission();allowed=result==='granted';log('Motion permission',result);}if(!allowed)throw new Error('センサーの許可が得られていません');const out=await new Promise((resolve,reject)=>{const h=e=>{if(e.alpha!==null||e.beta!==null||e.gamma!==null){clearTimeout(timer);window.removeEventListener('deviceorientation',h);resolve([e.alpha,e.beta,e.gamma].map(v=>Number(v||0).toFixed(1)).join(', '));}};window.addEventListener('deviceorientation',h);const timer=setTimeout(()=>{window.removeEventListener('deviceorientation',h);reject(new Error('5秒間センサー値を受信できません（iPhoneを少し傾けてください）'))},5000)});set('s_motion','ok','成功');log('Motion','OK '+out);}catch(e){set('s_motion','fail','要確認');log('Motion',errText(e));}});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('detail').textContent);$('copy').textContent='コピーしました';setTimeout(()=>$('copy').textContent='結果をコピー',2000);}catch(e){alert('コピーできませんでした。スクリーンショットを送ってください。');}});
+window.addEventListener('pagehide',()=>{if(stream)stream.getTracks().forEach(t=>t.stop());});
+</script>
+</body>
+</html>
